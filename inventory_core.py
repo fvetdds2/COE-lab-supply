@@ -181,7 +181,7 @@ RENAMED_PLACES = {
     "-80 °C freezer #2": "-80 °C freezer A (T4C plasma/serum)",
     "-80 °C freezer B (plasma/serum)": "-80 °C freezer A (T4C plasma/serum)",
     "Lab desk #1": "Desk #4, equipment manual operation folder",
-    "Lab desk #2": "Desk #3",
+    "Lab desk #2": "Desk #3, orbital shaker",
     "Lab bench #4": "Bench #4, heat block",
     "Lab bench #5, QC": "Bench #5",
     "Delivery desk": "Desk #1, delivery drop-off",
