@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-# Bumped whenever app.py starts relying on something new in this module.
+
 CORE_VERSION = 12
 
 INVENTORY_TAB = "Inventory"
