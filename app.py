@@ -101,7 +101,7 @@ DEMO_COUNTS = {  # example counts for demo mode only
 
 # --------------------------------------------------------------------------- connection
 
-REQUIRED_CORE = 13  # latest room 5147 map and freezer naming conventions
+REQUIRED_CORE = 14  # click/drag pin editor and atomic pin saves
 
 
 def check_core_version() -> None:
@@ -1010,7 +1010,7 @@ def order_view(items: list[dict]) -> None:
 
 # ---- Lab map
 @st.cache_data(show_spinner=False)
-def _map_uri(_modified: float) -> str:
+def _map_uri(modified: float) -> str:
     return "data:image/png;base64," + base64.b64encode(MAP_FILE.read_bytes()).decode()
 
 
@@ -1194,6 +1194,77 @@ def build_places(details: list[dict], rows: list[Stock]) -> tuple[list[dict], di
     return list(places.values()), mains
 
 
+PIN_EDITOR_PATH = Path(__file__).with_name("pin_editor")
+
+
+def move_pin_editor(uri: str, details: list[dict], places: list[dict]) -> None:
+    """Select a main location and preview a move; only Save pin position writes to Sheets."""
+    with st.expander("Move a map pin · click or drag", icon=":material/edit_location_alt:"):
+        options = {d["name"]: d for d in details
+                   if not ic.parent_place(d["name"]) and not d.get("retired")}
+        if not options:
+            st.info("Add a location before placing a pin.")
+            return
+        pick = st.selectbox("Pin to move", list(options), key="drag_pin_pick")
+        d = options[pick]
+        saved = (d["x"], d["y"])
+        # Changing the saved position creates a fresh widget rather than reusing a stale draft.
+        map_version = f"{MAP_REVISION}-{MAP_FILE.stat().st_mtime_ns}"
+        token = f"{pick}|{saved}|{map_version}"
+        shown = st.toggle("Show this pin on the map", value=all(v is not None for v in saved),
+                          key=f"drag_pin_show_{token}")
+        x = y = None
+        if shown:
+            x0, y0 = (float(v) if v is not None else 50.0 for v in saved)
+            mode = st.radio("Position using", ["Click or drag", "Sliders"], horizontal=True,
+                            key=f"drag_pin_mode_{token}")
+            if mode == "Click or drag" and (PIN_EDITOR_PATH / "index.html").is_file():
+                editor = components.declare_component("coe_pin_editor", path=str(PIN_EDITOR_PATH))
+                other_pins = [{"x": float(p["x"]), "y": float(p["y"])} for p in places
+                              if p["name"] != pick and p["x"] is not None and p["y"] is not None]
+                component_key = f"drag_pin_{token}"
+                draft = st.session_state.get(component_key) or {"x": x0, "y": y0}
+                if not isinstance(draft, dict) or not {"x", "y"} <= draft.keys():
+                    draft = {"x": x0, "y": y0}
+                point = editor(image=uri, location=pick, x=draft["x"], y=draft["y"], other_pins=other_pins,
+                               map_version=map_version, key=component_key, default=draft)
+                try:
+                    x, y = round(float(point["x"]), 1), round(float(point["y"]), 1)
+                    if not (0 <= x <= 100 and 0 <= y <= 100):
+                        raise ValueError("Coordinates out of bounds")
+                except (TypeError, KeyError, ValueError, OverflowError):
+                    st.warning("Invalid preview; select a point on the map again.")
+                    return
+            else:
+                if mode == "Click or drag":
+                    st.warning("The pin_editor/index.html file is missing. Using sliders instead.")
+                c1, c2 = st.columns(2)
+                x = c1.slider("Across (left to right)", 0.0, 100.0, x0, 0.1, key=f"drag_pin_x_{token}")
+                y = c2.slider("Down (top to bottom)", 0.0, 100.0, y0, 0.1, key=f"drag_pin_y_{token}")
+                st.markdown(map_html(uri, places, highlight=pick, moved=(x, y)), unsafe_allow_html=True)
+            st.caption(f"Preview: {x:.1f}% across, {y:.1f}% down. No changes saved yet.")
+        else:
+            st.caption("Save to hide this pin. Its location, supplies, and notes will be kept.")
+        if st.button("Save pin position", type="primary", icon=":material/save:",
+                     key="drag_pin_save", disabled=(x, y) == saved) and not needs_initials():
+            try:
+                changed = sheet.update_pin_position(pick, user, x, y)
+            except ic.InventoryError as exc:
+                st.error(str(exc))
+            except ic._GspreadAPIError as exc:
+                refresh()
+                code = getattr(getattr(exc, "response", None), "status_code", None)
+                if code == 429:
+                    st.error("Google Sheets is rate-limiting requests (429). Wait about a minute, then retry.")
+                else:
+                    st.error(f"Google Sheets could not save this pin (HTTP {code or 'unknown'}). Check Manage app logs for details.")
+                # Server errors can have an uncertain outcome; refresh before retrying.
+                import logging
+                logging.getLogger(__name__).exception("Pin update failed for %s", pick)
+            else:
+                flash(f"Saved pin position for {pick} ({user})." if changed else f"{pick} is already at this position.")
+
+
 def map_view(items: list[dict]) -> None:
     st.subheader("Lab map")
     st.caption(f"Floor plan revised {MAP_REVISION} · Rooms 5149 and 5147. The latest map shows "
@@ -1222,19 +1293,6 @@ def map_view(items: list[dict]) -> None:
             try:
                 done = sheet.migrate_renamed_places(user)
                 flash(f"Moved {done['items']} item{'s' if done['items'] != 1 else ''} to the new place names ({user}).")
-            except ic.InventoryError as exc:
-                st.error(str(exc))
-
-    if moved_pins:
-        pin_a, pin_b = st.columns([3, 1.4], vertical_alignment="center")
-        pin_a.warning(f"{len(moved_pins)} saved location pin(s) still have coordinates from an "
-                      "earlier map or were moved manually. The new picture is loaded, but saved "
-                      "Google Sheet pin coordinates take priority until aligned.")
-        if pin_b.button("Align pins to latest map", icon=":material/location_on:",
-                        width="stretch", key="align_new_map_pins") and not needs_initials():
-            try:
-                n = sheet.reset_preset_pins(user)
-                flash(f"Aligned {n} saved pin(s) to floor plan {MAP_REVISION} ({user}).")
             except ic.InventoryError as exc:
                 st.error(str(exc))
 
@@ -1280,6 +1338,9 @@ def map_view(items: list[dict]) -> None:
                       "drawer.</span></div>", unsafe_allow_html=True)
     else:
         st.info("The map picture is missing. Put lab_map.png in the same folder as app.py.")
+
+    if uri:
+        move_pin_editor(uri, details, places)
 
     unplaced = [r for r in rows if not r.location]
     shown = st.segmented_control("Show", ["Places with supplies", "All places and empty spots"],
@@ -1333,30 +1394,19 @@ def map_view(items: list[dict]) -> None:
                            "Item": st.column_config.TextColumn("Item", width="large")},
         )
         chosen = list(picks.loc[picks["Here"], "Item ID"])
-        x = y = None
         if parent:
             st.caption(f"Cabinets, drawers and shelves have no pin of their own: they are listed in the "
                        f"**{parent}** card and found through its pin.")
         else:
-            on_map = st.toggle("Show on the map", value=d["x"] is not None, key=f"map_on_{pick}")
-            if on_map:
-                c1, c2 = st.columns(2)
-                x = c1.slider("Across (left to right)", 0.0, 100.0, float(d["x"] if d["x"] is not None else 50.0),
-                              0.5, key=f"map_x_{pick}")
-                y = c2.slider("Down (top to bottom)", 0.0, 100.0, float(d["y"] if d["y"] is not None else 50.0),
-                              0.5, key=f"map_y_{pick}")
-                st.caption("Put the pin in a free corner of the box so the name on the plan stays readable.")
-                if uri:
-                    preview = places if pick in by_name else places + [{**d, "count": 0, "low": 0, "state": "empty"}]
-                    st.markdown(map_html(uri, preview, highlight=pick, moved=(x, y)), unsafe_allow_html=True)
+            st.caption("To move or hide this location's pin, use **Move a map pin** above the location cards.")
         if st.button("Save location", type="primary", key="map_save", icon=":material/save:") and not needs_initials():
             try:
                 if not d.get("preset") and not d.get("saved"):
                     sheet.add_location(pick, user)
-                if parent:
-                    x, y = d["x"], d["y"]  # storage spots keep whatever is saved; they are not drawn
-                if (d["x"], d["y"]) != (x, y) or (d.get("note") or "") != note.strip():
-                    sheet.update_location(pick, user, x, y, note)
+                if (d.get("note") or "") != note.strip():
+                    # Re-read the position so a note edit never reverts a separately saved pin.
+                    latest = next((v for v in sheet.location_details() if v["name"].lower() == pick.lower()), d)
+                    sheet.update_location(pick, user, latest["x"], latest["y"], note)
                 for item_id in set(chosen) - set(current):
                     sheet.update_item(item_id, {"Location": pick}, user)
                 for item_id in set(current) - set(chosen):
@@ -1364,18 +1414,6 @@ def map_view(items: list[dict]) -> None:
                 flash(f"Saved {pick} ({user}).")
             except ic.InventoryError as exc:
                 st.error(str(exc))
-        if moved_pins:
-            st.divider()
-            st.caption(f"{len(moved_pins)} built-in place{'s have' if len(moved_pins) != 1 else ' has'} a pin moved or "
-                       "hidden by hand. If pins no longer sit on the right spot after a new floor plan, put them back "
-                       "on their floor plan positions (notes and stored supplies are kept).")
-            if st.button("Reset built-in pins to the floor plan", icon=":material/restart_alt:",
-                         key="map_reset_pins") and not needs_initials():
-                try:
-                    n = sheet.reset_preset_pins(user)
-                    flash(f"Reset {n} pin{'s' if n != 1 else ''} to the floor plan ({user}).")
-                except ic.InventoryError as exc:
-                    st.error(str(exc))
         st.divider()
         a1, a2 = st.columns([3, 1], vertical_alignment="bottom")
         a1.text_input("Add a new location", key="map_new_location", placeholder="e.g. Cold room, shelf 2",

@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
-CORE_VERSION = 13
+CORE_VERSION = 14
 
 INVENTORY_TAB = "Inventory"
 LOG_TAB = "Change log"
@@ -796,6 +796,63 @@ class InventorySheet:
                                value_input_option="USER_ENTERED")
         self._log(user.strip().upper(), "-", "(location list)", "New location", "", name)
         return name
+
+    def update_pin_position(self, name: str, user: str, x: float | None, y: float | None) -> bool:
+        """Move one pin and log it atomically on Google Sheets; leave notes and supplies alone."""
+        if not user.strip():
+            raise InventoryError("Enter your initials first.")
+        if (x is None) != (y is None):
+            raise InventoryError("Both map coordinates must be provided, or both hidden.")
+        if x is not None:
+            try:
+                x, y = float(x), float(y)
+            except (TypeError, ValueError) as exc:
+                raise InventoryError("Invalid map coordinates.") from exc
+            if not all(math.isfinite(v) and 0 <= v <= 100 for v in (x, y)):
+                raise InventoryError("Map coordinates must be between 0 and 100.")
+            x, y = round(x, 1), round(y, 1)
+        key = name.strip().lower()
+        presets = {n.lower(): (n, px, py) for n, px, py in PRESET_PLACES}
+        saved = next(((i, (r + [""] * len(LOCATION_HEADERS))[:len(LOCATION_HEADERS)])
+                      for i, r in enumerate(self.places.get_all_values()[1:], start=2)
+                      if r and r[0].strip().lower() == key), None)
+        if saved:
+            row_number, row = saved
+            actual_name, old_x, old_y = row[0].strip(), self._coord(row[3]), self._coord(row[4])
+        elif key in presets:
+            row_number = None
+            actual_name, old_x, old_y = presets[key]
+        else:
+            raise InventoryError("Location not found. Add it before positioning its pin.")
+        if (old_x, old_y) == (x, y):
+            return False
+        who, stamp = user.strip().upper(), now_text()
+        coords = ["" if v is None else v for v in (x, y)]
+        where = lambda a, b: "not on map" if a is None or b is None else f"{a}, {b}"
+        log_row = [stamp, who, "-", actual_name, "Map position", where(old_x, old_y), where(x, y)]
+        new_row = [actual_name, who, stamp, *coords, PRESET_NOTES.get(actual_name, "")]
+        if hasattr(self.spreadsheet, "batch_update") and hasattr(self.places, "id") and hasattr(self.log, "id"):
+            # Google Sheets spreadsheets.batchUpdate applies all requests atomically.
+            # An existing location updates only D:E, never its note or other cells.
+            def cells(values):
+                return {"values": [{"userEnteredValue": {"numberValue": v}} if isinstance(v, (int, float))
+                                   else {"userEnteredValue": {"stringValue": str(v)}} for v in values]}
+            def append(ws, values):
+                return {"appendCells": {"sheetId": ws.id, "rows": [cells(values)], "fields": "userEnteredValue"}}
+            if row_number is not None:
+                change = {"updateCells": {"start": {"sheetId": self.places.id, "rowIndex": row_number - 1,
+                                                        "columnIndex": 3},
+                                          "rows": [cells(coords)], "fields": "userEnteredValue"}}
+            else:
+                change = append(self.places, new_row)
+            self.spreadsheet.batch_update({"requests": [change, append(self.log, log_row)]})
+        else:  # in-memory demo/testing backend
+            if row_number is not None:
+                self.places.update(values=[coords], range_name=f"D{row_number}:E{row_number}")
+            else:
+                self.places.append_row(new_row)
+            self.log.append_row(log_row)
+        return True
 
     def update_location(self, name: str, user: str, x: float | None, y: float | None, note: str) -> None:
         """Save a location's map position (None, None = not on the map) and note."""

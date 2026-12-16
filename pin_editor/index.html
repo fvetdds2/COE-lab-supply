@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;color:#1f2937;background:transparent}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 10px}.coords{font-variant-numeric:tabular-nums;display:flex;gap:8px;align-items:center}input{width:75px;padding:5px;border:1px solid #aab1bc;border-radius:5px;font:inherit;color:inherit;background:#fff}button{font:inherit;color:inherit}#stage{position:relative;overflow:hidden;border-radius:10px;cursor:crosshair;touch-action:pan-y;user-select:none;background:#f2f4f7}#plan{display:block;width:100%;height:auto;pointer-events:none}#others{position:absolute;inset:0;pointer-events:none}.other{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;background:#526071;opacity:.48}.pin{position:absolute;width:28px;height:28px;transform:translate(-50%,-50%);background:#b8237a;border:3px solid white;outline:2px solid #1f2937;border-radius:50%;box-shadow:0 2px 6px #0005;cursor:grab;touch-action:none;z-index:2;padding:0}.pin:active{cursor:grabbing}.pin:focus-visible{outline:3px solid #2563eb}.hint{font-size:13px;margin:8px 0;color:#526071}.pin:disabled{opacity:.6;cursor:not-allowed}#stage.disabled{cursor:default}
+</style></head>
+<body>
+<div class="toolbar"><strong id="location">Selected location</strong><div class="coords"><label for="x">X %</label><input id="x" type="number" min="0" max="100" step="0.1"><label for="y">Y %</label><input id="y" type="number" min="0" max="100" step="0.1"></div></div>
+<div id="stage"><img id="plan" alt="Laboratory floor plan" draggable="false"><div id="others"></div><button type="button" id="pin" class="pin" aria-label="Move selected pin with arrow keys or drag"></button></div>
+<p class="hint">Click anywhere on the map or drag the magenta pin. Arrow keys move the focused pin by 0.5%; Shift + arrow moves it by 2%. Other pins are reference points. Save in the Streamlit app below.</p>
+<script>
+(() => {
+ const stage=document.getElementById('stage'), plan=document.getElementById('plan'), pin=document.getElementById('pin'), others=document.getElementById('others'), xi=document.getElementById('x'), yi=document.getElementById('y'), locationLabel=document.getElementById('location');
+ let pos={x:50,y:50}, sent=null, active=null, disabled=false, signature=null, height=0;
+ const clamp=v=>Math.round(Math.max(0,Math.min(100,v))*10)/10;
+ function message(type,extra={}){window.parent.postMessage({isStreamlitMessage:true,type,...extra},'*');}
+ function fit(){const h=Math.ceil(document.body.getBoundingClientRect().height)+4;if(h!==height){height=h;message('streamlit:setFrameHeight',{height:h});}}
+ function draw(){pin.style.left=pos.x+'%';pin.style.top=pos.y+'%';xi.value=pos.x.toFixed(1);yi.value=pos.y.toFixed(1);pin.setAttribute('aria-label',`Move ${locationLabel.textContent}: ${pos.x}% across, ${pos.y}% down`);}
+ function send(){if(disabled)return; if(!sent||sent.x!==pos.x||sent.y!==pos.y){sent={...pos};message('streamlit:setComponentValue',{value:{...pos},dataType:'json'});}}
+ function fromPointer(e){const r=stage.getBoundingClientRect();if(!r.width||!r.height)return;pos={x:clamp((e.clientX-r.left)/r.width*100),y:clamp((e.clientY-r.top)/r.height*100)};draw();}
+ stage.addEventListener('pointerdown',e=>{if(disabled||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;active={id:e.pointerId,drag:e.target===pin,start:{...pos}};if(active.drag){e.preventDefault();pin.focus({preventScroll:true});}stage.setPointerCapture(e.pointerId);if(e.pointerType==='mouse'&&!active.drag)fromPointer(e);});
+ stage.addEventListener('pointermove',e=>{if(active?.id===e.pointerId&&active.drag)fromPointer(e);});
+ stage.addEventListener('pointerup',e=>{if(active?.id!==e.pointerId)return;const was=active;active=null;if(!was.drag||e.clientX!==undefined)fromPointer(e);send();});
+ stage.addEventListener('pointercancel',e=>{if(active?.id===e.pointerId){pos=active.start;active=null;draw();}});
+ stage.addEventListener('lostpointercapture',e=>{if(active?.id===e.pointerId){pos=active.start;active=null;draw();}});
+ pin.addEventListener('keydown',e=>{if(disabled)return;const step=e.shiftKey?2:.5;const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];if(!delta)return;e.preventDefault();pos={x:clamp(pos.x+delta[0]),y:clamp(pos.y+delta[1])};draw();send();});
+ function numbers(){if(disabled||xi.value===''||yi.value==='')return;const x=Number(xi.value),y=Number(yi.value);if(!Number.isFinite(x)||!Number.isFinite(y))return;pos={x:clamp(x),y:clamp(y)};draw();send();}
+ xi.addEventListener('change',numbers);yi.addEventListener('change',numbers);
+ window.addEventListener('message',e=>{if(e.source!==window.parent||e.data?.type!=='streamlit:render')return;const a=e.data.args||{};disabled=!!e.data.disabled;pin.disabled=xi.disabled=yi.disabled=disabled;stage.classList.toggle('disabled',disabled);const sig=JSON.stringify([a.location,a.x,a.y,a.map_version]);if(sig!==signature){signature=sig;pos={x:clamp(Number(a.x??50)),y:clamp(Number(a.y??50))};sent={...pos};active=null;}locationLabel.textContent=a.location||'Selected location';if(plan.getAttribute('src')!==a.image)plan.src=a.image||'';others.replaceChildren();for(const p of a.other_pins||[]){if(!Number.isFinite(p.x)||!Number.isFinite(p.y))continue;const dot=document.createElement('span');dot.className='other';dot.style.left=p.x+'%';dot.style.top=p.y+'%';others.append(dot);}draw();fit();});
+ plan.addEventListener('load',fit);new ResizeObserver(fit).observe(document.body);
+ message('streamlit:componentReady',{apiVersion:1});fit();
+})();
+</script></body></html>
