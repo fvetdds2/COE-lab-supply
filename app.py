@@ -69,12 +69,13 @@ SUGGESTED_PLACES = {
     "2D-barcoded tubes": "Freezer supplies table",
     "2D tube racks, 96-position": "Freezer supplies table",
     "Cryogenic gloves and face shield": "Freezer supplies table",
-    "Foam coolers with outer cartons": "storage supply shelf",
-    "Leakproof secondary bags and absorbent": "storage supply shelf",
-    "Class 9 labels and UN1845 dry ice markings": "storage supply shelf",
+    "Foam coolers with outer cartons": "Lab supply storage shelf",
+    "Leakproof secondary bags and absorbent": "Lab supply storage shelf",
+    "Class 9 labels and UN1845 dry ice markings": "Lab supply storage shelf",
 }
 DEMO_LOCATIONS = {k: v for k, v in SUGGESTED_PLACES.items() if k != "Nitrile gloves"}  # demo only
-MAP_FILE = Path(__file__).with_name("lab_map.png")  # the lab floor plan shown on the Map page
+MAP_FILE = Path(__file__).with_name("lab_map.png")  # latest annotated floor plan (2026-12-14)
+MAP_REVISION = "2026-12-14"
 DEMO_COUNTS = {  # example counts for demo mode only
     "MagMAX DNA Multi-Sample Ultra 2.0 Kit": 8,
     "KingFisher Apex 96 deep-well plates, barcoded": 200,
@@ -100,7 +101,7 @@ DEMO_COUNTS = {  # example counts for demo mode only
 
 # --------------------------------------------------------------------------- connection
 
-REQUIRED_CORE = 7  # the inventory_core.py version this app.py needs
+REQUIRED_CORE = 13  # latest room 5147 map and freezer naming conventions
 
 
 def check_core_version() -> None:
@@ -1195,6 +1196,9 @@ def build_places(details: list[dict], rows: list[Stock]) -> tuple[list[dict], di
 
 def map_view(items: list[dict]) -> None:
     st.subheader("Lab map")
+    st.caption(f"Floor plan revised {MAP_REVISION} · Rooms 5149 and 5147. The latest map shows "
+               "-80 °C freezers A–E, -20 °C Freezers 1–2, the fire extinguisher, "
+               "dry-ice container, supply shelf, and smaller supply table.")
     details = location_details()
     rows = stock_rows(items)
     places, mains = build_places(details, rows)
@@ -1208,14 +1212,29 @@ def map_view(items: list[dict]) -> None:
                            else load_map_checks(sheet))
     if renamed["items"] or renamed["places"]:
         r1, r2 = st.columns([3, 1.4], vertical_alignment="center")
-        r1.info(f"Storage places were renamed on the new floor plan (e.g. Delivery desk → Desk #1, "
-                f"Lab bench #5, QC → Bench #5, and the supply cabinets are now numbered 1-20). {renamed['items']} item{'s' if renamed['items'] != 1 else ''} and "
-                f"{renamed['places']} saved place{'s' if renamed['places'] != 1 else ''} still use an old name.")
+        r1.info(f"This floor plan uses new location names, including -20 °C Freezers 1–2 "
+                f"and the relocated lab supply shelf. {renamed['items']} item(s) and "
+                f"{renamed['places']} saved location(s) still use old names. "
+                "This changes location labels only, not inventory quantities or sample counts. "
+                "Check the current physical assignments before applying.")
         if r2.button("Update to the new names", icon=":material/drive_file_rename_outline:", width="stretch",
                      key="map_rename") and not needs_initials():
             try:
                 done = sheet.migrate_renamed_places(user)
                 flash(f"Moved {done['items']} item{'s' if done['items'] != 1 else ''} to the new place names ({user}).")
+            except ic.InventoryError as exc:
+                st.error(str(exc))
+
+    if moved_pins:
+        pin_a, pin_b = st.columns([3, 1.4], vertical_alignment="center")
+        pin_a.warning(f"{len(moved_pins)} saved location pin(s) still have coordinates from an "
+                      "earlier map or were moved manually. The new picture is loaded, but saved "
+                      "Google Sheet pin coordinates take priority until aligned.")
+        if pin_b.button("Align pins to latest map", icon=":material/location_on:",
+                        width="stretch", key="align_new_map_pins") and not needs_initials():
+            try:
+                n = sheet.reset_preset_pins(user)
+                flash(f"Aligned {n} saved pin(s) to floor plan {MAP_REVISION} ({user}).")
             except ic.InventoryError as exc:
                 st.error(str(exc))
 
@@ -1376,17 +1395,24 @@ def map_view(items: list[dict]) -> None:
             on_hand = c1.number_input("Samples on hand", min_value=0, step=1,
                                       value=int(cap_now["on_hand"]) if cap_now["on_hand"] is not None else 0,
                                       key=f"cap_on_hand_{cap_pick}")
-            capacity = c2.number_input("Capacity (samples)", min_value=1, step=1,
-                                       value=int(cap_now["capacity"]), key=f"cap_capacity_{cap_pick}")
+            capacity = c2.number_input("Capacity (samples)", min_value=0, step=1,
+                                       value=int(cap_now["capacity"]) if cap_now["capacity"] is not None else 0,
+                                       key=f"cap_capacity_{cap_pick}",
+                                       help="Enter the manufacturer's verified capacity; 0 means not set.")
             if cap_now["last_updated"]:
                 st.caption(f"Last updated {cap_now['last_updated']} by {cap_now['updated_by']}.")
             if st.button("Save sample count", type="primary", icon=":material/save:",
                          key="cap_save") and not needs_initials():
-                try:
-                    sheet.update_capacity(cap_pick, user, on_hand, capacity)
-                    flash(f"Updated {cap_pick} ({user}).")
-                except ic.InventoryError as exc:
-                    st.error(str(exc))
+                if capacity <= 0:
+                    st.error("Enter a verified positive sample capacity before saving this freezer.")
+                elif on_hand > capacity:
+                    st.error("Samples on hand cannot exceed the stated capacity. Verify the counts.")
+                else:
+                    try:
+                        sheet.update_capacity(cap_pick, user, on_hand, capacity)
+                        flash(f"Updated {cap_pick} ({user}).")
+                    except ic.InventoryError as exc:
+                        st.error(str(exc))
 
     equip_list = equipment_details()
     if equip_list:
@@ -1669,7 +1695,8 @@ elif view == "Setup Guide":
     if guide_path.exists():
         components.html(guide_path.read_text(encoding="utf-8"), height=2600, scrolling=True)
     else:
-        st.error("static/lab_setup_guide.html is missing; re-add it next to app.py.")
+        st.info("Optional setup guide not included with the uploaded code. Keep your existing "
+                "static/lab_setup_guide.html to restore this page.")
 
 
 # ---- footer

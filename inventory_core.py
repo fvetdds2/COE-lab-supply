@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
-CORE_VERSION = 12
+CORE_VERSION = 13
 
 INVENTORY_TAB = "Inventory"
 LOG_TAB = "Change log"
@@ -35,57 +35,48 @@ CALIBRATION_DUE_SOON_DAYS = 30
 # None means the place is not drawn on the map yet. Staff can move pins, add notes and add
 # places in the app; those changes are saved in the Locations tab and override these defaults.
 PRESET_PLACES = [
-    # Recalibrated 2026-11-13 for the rotated/redrawn floor plan (room 5149 on the left, room 5147
-    # cold storage on the right). Pins mark main places only (a badge in a free corner of each box on
-    # lab_map.png, in % across and down). Cabinets, drawers and shelves are listed in their place's
-    # card instead of getting their own pin, so the map stays readable; see parent_place().
-    # cold storage room 5147 (right side of the floor plan)
-    ("Liquid nitrogen tank", 88.0, 14.0),
-    ("-80 °C freezer C (T4C plasma/serum)", 88.0, 24.5),
-    ("4 °C fridge (chemicals)", 88.0, 34.0),
-    ("-80 °C freezer B (DNA/RNA)", 88.0, 50.75),
-    ("-80 °C freezer D (DNA/RNA)", 88.0, 42.5),
-    ("-20 °C freezer E (chemicals)", 88.0, 59.25),
-    ("Storage supply cabinet", 88.0, 68.0),
-    ("storage supply shelf", 88.0, 78.0),
-    ("Cart #1", 71.0, 73.0),
-    ("Cart #2", 71.0, 81.0),
-    ("-20 °C freezer F", 58.0, 20.0),
-    ("-80 °C freezer A (T4C plasma/serum)", 58.0, 29.0),
-    ("Freezer supplies table", 58.0, 42.0),
-    ("Ice machine", 58.0, 55.0),
-    ("Sink #3", 58.0, 67.0),
-    ("Freezer box cabinet 1", None, None),
-    ("Freezer box cabinet 2", None, None),
-    # main lab 5149 (left side of the floor plan)
-    ("Desk #1, delivery drop-off", 48.0, 24.0),
-    ("PPE station", 48.0, 50.0),
-    ("Lab bench #1", 48.0, 73.0),
-    ("Supply cabinet 1, upper", None, None),
-    ("Supply cabinet 1, lower", None, None),
-    ("Supply cabinet 2, upper", None, None),
-    ("Supply cabinet 2, lower", None, None),
-    ("Lab bench #7, specimen prep", 32.0, 48.0),
-    ("Lab bench #6, extraction", 26.0, 48.0),
-    ("Sink #1", 25.0, 24.0),
-    ("Sink #2", 25.0, 65.0),
-    ("Desk #4", 33.0, 86.0),
-    ("Desk #3", 23.0, 86.0),
-    ("Lab bench #2, centrifuge", 28.0, 11.0),
-    ("Lab bench #3, KingFisher", 13.0, 14.0),
-    ("Supply cabinet 3, upper", None, None),
-    ("Supply cabinet 3, lower", None, None),
-    ("Cart A", 13.0, 25.0),
-    ("Desk #2", 13.0, 36.0),
-    ("Bench #4", 13.0, 48.0),
-    ("Supply cabinet 4, upper", None, None),
-    ("Supply cabinet 4, lower", None, None),
-    ("Cart B", 13.0, 59.0),
-    ("BSC #1", 13.0, 68.0),
-    ("Chemical hood", 13.0, 78.0),
-    ("Flammables cabinet", 13.0, 80.0),
-    ("Bench #5", 13.0, 88.0),
-    # room 5147 storage spots (listed under their place, no pin of their own)
+    # Map revision 2026-12-14. Positions are percentages of lab_map.png.
+    # Map: Room 5149 at left, Room 5147 cold storage at right.
+    # Each location pin sits in a free corner of its depicted equipment.
+    ("Liquid nitrogen tank", 88.5, 14.3),
+    ("Fire extinguisher", 58.5, 14.8),
+    ("Dry ice storage container", 58.5, 24.2),
+    ("-80 °C freezer C (T4C plasma/serum)", 88.5, 24.5),
+    ("4 °C fridge (chemicals)", 88.5, 33.3),
+    ("-80 °C freezer D (DNA/RNA)", 88.5, 42.2),
+    ("-80 °C freezer B (DNA/RNA)", 88.5, 50.8),
+    ("-20 °C freezer 1", 88.5, 59.8),
+    ("-20 °C freezer 2", 88.5, 68.3),
+    ("Lab supply storage shelf", 88.5, 82.0),
+    ("Lab supply storage cabinet", 49.0, 31.4),
+    ("-80 °C freezer E (DNA/RNA)", 60.5, 36.0),
+    ("-80 °C freezer A (T4C plasma/serum)", 60.5, 47.2),
+    ("Ice machine", 60.5, 58.7),
+    ("Sink #3", 60.5, 70.0),
+    ("Freezer supplies table", 73.0, 85.2),
+    ("Freezer box cabinet 1", None, None),  # not shown, historical storage spot
+    ("Freezer box cabinet 2", None, None),  # not shown, historical storage spot
+    # Room 5149: positions correspond to the new left-hand lab geometry.
+    ("Desk #1, delivery drop-off", 48.3, 18.1),
+    ("PPE station", 48.3, 47.2),
+    ("Lab bench #1", 48.3, 69.5),
+    ("Lab bench #7, specimen prep", 32.3, 49.5),
+    ("Lab bench #6, extraction", 26.5, 49.5),
+    ("Sink #1", 29.5, 24.5),
+    ("Sink #2", 29.5, 70.0),
+    ("Desk #4", 33.0, 85.4),
+    ("Desk #3", 26.7, 85.4),
+    ("Lab bench #2, centrifuge", 32.3, 12.0),
+    ("Lab bench #3, KingFisher", 8.2, 15.1),
+    ("Cart A", 8.1, 25.0),
+    ("Desk #2", 8.1, 33.5),
+    ("Bench #4", 8.1, 45.0),
+    ("Cart B", 8.1, 55.4),
+    ("BSC #1", 8.1, 64.0),
+    ("Chemical hood", 8.1, 75.0),
+    ("Flammables cabinet", None, None),  # not identified on the new map
+    ("Bench #5", 8.1, 86.0),
+    # Existing detailed storage locations; shown beneath their parent location, without pins.
     ("Sink #3, supply cabinet 17", None, None),
     ("Sink #3, supply cabinet 18", None, None),
     ("Sink #3, supply cabinet 19", None, None),
@@ -104,7 +95,6 @@ PRESET_PLACES = [
     ("Freezer box cabinet 2, drawer 1", None, None),
     ("Freezer box cabinet 2, drawer 2", None, None),
     ("Freezer box cabinet 2, empty space", None, None),
-    # room 5149 storage spots (supply cabinets numbered 1-16 across the room, drawers per bench)
     ("Desk #1, top shelf", None, None),
     ("Desk #1, bottom shelf", None, None),
     ("Desk #1, drawer 1 (shipping supplies)", None, None),
@@ -163,9 +153,13 @@ PRESET_PLACES = [
     ("Lab bench #7, specimen prep, drawer 5", None, None),
     ("Sink #1, storage cabinet", None, None),
     ("Sink #2, storage cabinet", None, None),
-]# Places renamed or removed on the relabeled floor plan (2026-10-28): old name -> new place. Items and
-# Locations-tab rows still saved under an old name are moved over by migrate_renamed_places(). Storage spots
-# that are no longer on the outline point to their bench or desk, so nothing stored there is lost.
+]
+# Historical map positions of equipment no longer on the floor plan. Keep the
+# database records intact, but never draw their old pins on this new image.
+RETIRED_PLACES = {"cart #1", "cart #2"}
+
+# Historical names -> current location on the 2026-12-14 floor plan.
+# Moves are opt-in through the app, logged, and do not change sample counts.
 RENAMED_PLACES = {
     # cold room freezers/fridge relabeled (2026-11-04) with letters and contents tags
     "-80 °C freezer #3": "-80 °C freezer C (T4C plasma/serum)",
@@ -175,14 +169,20 @@ RENAMED_PLACES = {
     "-80 °C freezer #4 (DNA)": "-80 °C freezer B (DNA/RNA)",
     "-80 °C freezer A (DNA/RNA)": "-80 °C freezer B (DNA/RNA)",
     "-80 °C freezer #5": "-80 °C freezer D (DNA/RNA)",
-    "-20 °C freezer #1": "-20 °C freezer E (chemicals)",
-    "Cold storage supply cabinet": "Storage supply cabinet",
-    "-80 °C freezer #1": "-20 °C freezer F",
+    "-20 °C freezer #1": "-20 °C freezer 1",
+    "-20 °C freezer E (chemicals)": "-20 °C freezer 1",
+    "-20 °C freezer F": "-20 °C freezer 2",
+    "-20 °C freezer #2": "-20 °C freezer 2",
+    "Cold storage supply cabinet": "Lab supply storage cabinet",
+    "Storage supply cabinet": "Lab supply storage cabinet",
+    "storage supply shelf": "Lab supply storage shelf",
+    "Cold storage supply shelf": "Lab supply storage shelf",
+    "-80 °C freezer #1": "-20 °C freezer 2",
     "-80 °C freezer #2": "-80 °C freezer A (T4C plasma/serum)",
     "-80 °C freezer B (plasma/serum)": "-80 °C freezer A (T4C plasma/serum)",
-    "Lab desk #1": "Desk #4, equipment manual operation folder",
-    "Lab desk #2": "Desk #3, orbital shaker",
-    "Lab bench #4": "Bench #4, heat block",
+    "Lab desk #1": "Desk #4",
+    "Lab desk #2": "Desk #3",
+    "Lab bench #4": "Bench #4",
     "Lab bench #5, QC": "Bench #5",
     "Delivery desk": "Desk #1, delivery drop-off",
     "Lab bench #3": "Lab bench #3, KingFisher",
@@ -249,9 +249,12 @@ _RENAMED_LOWER = {old.lower(): new for old, new in RENAMED_PLACES.items()}
 PRESET_NOTES = {
     "Flammables cabinet": "Placed at the cabinet with the hazard sign next to the chemical hood. Move it "
                           "under Edit a location if that is not the flammables cabinet.",
-    "Freezer box cabinet 1": "Not on the floor plan; the Sink #3 supply cabinets 17-20 are in this spot.",
-    "Freezer box cabinet 2": "Not on the floor plan; the Sink #3 supply cabinets 17-20 are in this spot.",
+    "Freezer box cabinet 1": "Historical storage location; not shown on the latest floor plan. Verify its physical location.",
+    "Freezer box cabinet 2": "Historical storage location; not shown on the latest floor plan. Verify its physical location.",
     "Sink #1": "Eyewash station.",
+    "Fire extinguisher": "Fire safety equipment; keep access unobstructed.",
+    "Dry ice storage container": "Dry-ice holding area; use in a ventilated space and do not seal airtight.",
+    "Flammables cabinet": "Historical location not visible on the new map; verify before assigning a pin.",
     "Supply cabinet 1, upper": "Replaced on the redrawn floor plan by \"Lab bench #1, supply cabinet 1\".",
     "Supply cabinet 1, lower": "Replaced on the redrawn floor plan by \"Lab bench #1, supply cabinet 3\".",
     "Supply cabinet 2, upper": "Replaced on the redrawn floor plan by \"Lab bench #1, supply cabinet 2\".",
@@ -314,6 +317,7 @@ _PRESET_MANUALS_LOWER = {name.lower(): files for name, files in PRESET_MANUALS.i
 PRESET_CAPACITY = {
     "-80 °C freezer B (DNA/RNA)": 10240,
     "-80 °C freezer D (DNA/RNA)": 10240,
+    "-80 °C freezer E (DNA/RNA)": None,  # new equipment: confirm capacity before entering samples
     "-80 °C freezer A (T4C plasma/serum)": 48600,
     "-80 °C freezer C (T4C plasma/serum)": 48600,
     "Liquid nitrogen tank": 7000,
@@ -342,8 +346,9 @@ PRESET_EQUIPMENT = [
     ("-80 °C freezer B (DNA/RNA)", "-80 °C freezer B (DNA/RNA)"),
     ("-80 °C freezer C (T4C plasma/serum)", "-80 °C freezer C (T4C plasma/serum)"),
     ("-80 °C freezer D (DNA/RNA)", "-80 °C freezer D (DNA/RNA)"),
-    ("-20 °C freezer E (chemicals)", "-20 °C freezer E (chemicals)"),
-    ("-20 °C freezer F", "-20 °C freezer F"),
+    ("-80 °C freezer E (DNA/RNA)", "-80 °C freezer E (DNA/RNA)"),
+    ("-20 °C freezer 1", "-20 °C freezer 1"),
+    ("-20 °C freezer 2", "-20 °C freezer 2"),
     ("4 °C fridge (chemicals)", "4 °C fridge (chemicals)"),
     ("Chemical hood", "Chemical hood"),
 ]
@@ -354,11 +359,13 @@ _PRESET_XY = {name.lower(): (x, y) for name, x, y in PRESET_PLACES}
 # Rooms, for grouping the place cards on the Map page (main places in floor plan order).
 ROOMS = {
     "Room 5147 · Cold storage": [
-        "Liquid nitrogen tank", "-80 °C freezer C (T4C plasma/serum)", "4 °C fridge (chemicals)",
-        "-80 °C freezer B (DNA/RNA)", "-80 °C freezer D (DNA/RNA)",
-        "-20 °C freezer E (chemicals)", "Storage supply cabinet", "storage supply shelf", "Cart #1", "Cart #2",
-        "-20 °C freezer F", "-80 °C freezer A (T4C plasma/serum)", "Freezer supplies table", "Ice machine", "Sink #3",
-        "Freezer box cabinet 1", "Freezer box cabinet 2",
+        "Liquid nitrogen tank", "Fire extinguisher", "Dry ice storage container",
+        "-80 °C freezer C (T4C plasma/serum)", "4 °C fridge (chemicals)",
+        "-80 °C freezer D (DNA/RNA)", "-80 °C freezer B (DNA/RNA)",
+        "-20 °C freezer 1", "-20 °C freezer 2", "Lab supply storage shelf",
+        "Lab supply storage cabinet", "-80 °C freezer E (DNA/RNA)",
+        "-80 °C freezer A (T4C plasma/serum)", "Ice machine", "Sink #3",
+        "Freezer supplies table", "Freezer box cabinet 1", "Freezer box cabinet 2",
     ],
     "Room 5149 · Main lab": [
         "Desk #1, delivery drop-off", "PPE station", "Lab bench #1", "Lab bench #7, specimen prep",
@@ -674,6 +681,10 @@ class InventorySheet:
             seen.add(name.lower())
         for key, row in saved.items():
             if key not in seen and key not in _RENAMED_LOWER:  # old names are moved by migrate_renamed_places()
+                if key in RETIRED_PLACES:
+                    row = {**row, "x": None, "y": None,
+                           "note": "Removed from the current floor plan. Verify/reassign any supplies previously stored here.",
+                           "retired": True}
                 result.append({**row, "preset": False, "manuals": _PRESET_MANUALS_LOWER.get(key, [])})
                 seen.add(key)
         return result
