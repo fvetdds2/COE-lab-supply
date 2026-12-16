@@ -406,7 +406,7 @@ PAGE_CSS = """
 .map-scroll { overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #fff; width: var(--map-fit-width, 100%); margin-inline: auto; box-sizing: border-box; }
 /* Fit the whole image within the viewport while keeping the overlay's coordinate space identical. */
 .map-wrap { position: relative; width: 100%; margin-inline: auto; }
-.map-wrap img { width: 100%; height: auto; display: block; }
+.map-wrap > img { width: 100%; height: auto; display: block; }
 .mpin { position: absolute; transform: translate(-50%, -50%); min-width: 22px; height: 22px; padding: 0 5px;
        border-radius: 11px; background: #16a34a; color: #fff; font-size: 12px; font-weight: 700;
        display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
@@ -423,11 +423,12 @@ a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
              box-shadow: none; }
 .mpin.sel { z-index: 4; transform: translate(-50%, -50%) scale(1.35); outline: 3px solid #1f2937; outline-offset: 2px;
            animation: pin-pulse 1.4s ease-out infinite; }
-/* Search-only hand: its fingertip points toward the existing location dot. */
-.map-search-hand { position: absolute; z-index: 5; width: clamp(24px, 13%, 140px); aspect-ratio: 4 / 5;
-                   transform-origin: 50% 0; transform: translateX(-50%) rotate(var(--hand-angle, 0deg));
+/* Search-only hand: separate image with a responsive width, above all map pins. */
+.map-search-hand { position: absolute; display: block; z-index: 10; width: clamp(32px, 15%, 150px);
+                   height: auto; transform-origin: 50% 0;
+                   transform: translateX(-50%) rotate(var(--hand-angle, 0deg));
                    pointer-events: none; user-select: none; }
-.map-search-hand svg { display: block; width: 100%; height: 100%; overflow: visible;
+.map-search-hand > img { display: block; width: 100%; height: auto; max-width: none;
                        filter: drop-shadow(0 2px 2px rgba(0,0,0,.48)); }
 .mpin.dim { opacity: 0.3; }
 .mpin.badge { position: static; transform: none; flex: none; box-shadow: none; cursor: default; }
@@ -1118,28 +1119,131 @@ def place_of(location: str, mains: dict) -> tuple[str, str]:
         return mains[loc.lower()], ""
     parent = ic.parent_place(loc)
     if parent:
-        return parent, ic.spot_label(loc, parent)
+        return mains.get(parent.lower(), parent), ic.spot_label(loc, parent)
     return loc, ""
 
 
 # The tip of the raised index finger is centered horizontally. The space above
 # it leaves the selected location dot visible. No external images/fonts needed.
-SEARCH_HAND_SVG = (
-    '<svg viewBox="0 0 80 100" aria-hidden="true" focusable="false">'
-    '<path d="M40 12 C35.5 12 32 15.5 32 20 L32 54 L25 47 '
-    'C20 42 13 44 13 50 C13 53 15 56 18 59 L29 75 '
-    'C32 79 33 83 33 87 L33 89 L67 89 L67 84 '
-    'C67 78 73 71 73 63 L73 49 C73 44 70 41 66 41 '
-    'C64 41 62 42 61 44 L61 42 C61 37 58 34 54 34 '
-    'C51 34 49 36 48 38 L48 20 C48 15.5 44.5 12 40 12 Z" '
-    'fill="#ffd369" stroke="#42270b" stroke-width="3.2" stroke-linejoin="round"/>'
-    '<path d="M48 38 V53 M61 44 V56 M32 54 V60" fill="none" '
-    'stroke="#a96520" stroke-width="2" stroke-linecap="round"/>'
-    '<rect x="30" y="85" width="40" height="12" rx="3" fill="#b8237a" '
-    'stroke="#42270b" stroke-width="3"/>'
-    '<path d="M40 7 V2 M29 9 L25 5 M51 9 L55 5" fill="none" '
-    'stroke="#b8237a" stroke-width="2.5" stroke-linecap="round"/>'
-    '</svg>'
+# Embedded transparent PNG: avoids inline SVG filtering by Markdown renderers.
+SEARCH_HAND_PNG = (
+    "data:image/png;base64,"
+    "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"
+    "Pkz9kAAAAABJRU5ErkJggg=="
 )
 
 
@@ -1160,7 +1264,11 @@ def search_hand_html(x: float, y: float) -> str:
     elif y >= 91 and x >= 91:
         angle = 135
     return (f'<span class="map-search-hand" aria-hidden="true" '
-            f'style="left:{x}%;top:{y}%;--hand-angle:{angle}deg;">{SEARCH_HAND_SVG}</span>')
+            f'style="position:absolute;display:block;z-index:10;left:{x}%;top:{y}%;'
+            f'width:clamp(32px,15%,150px);height:auto;transform-origin:50% 0;'
+            f'transform:translateX(-50%) rotate({angle}deg);pointer-events:none;">'
+            f'<img src="{SEARCH_HAND_PNG}" alt="" width="240" height="300" '
+            'style="display:block;width:100%;height:auto;max-width:none;" draggable="false"></span>')
 
 
 def map_aspect_ratio(uri: str) -> float:
@@ -1399,7 +1507,7 @@ def map_view(items: list[dict]) -> None:
             on_map = target.get("x") is not None and target.get("y") is not None
             st.markdown(f'<div class="find-box">{PIN}<div><div class="find-item">{html.escape(r.item)}'
                         f'<span>{html.escape(qty)}</span></div><div class="find-trail">{trail}</div>'
-                        + ("" if on_map else '<div class="find-note">This place is not drawn on the map.</div>')
+                        + ("" if on_map else '<div class="find-note">This place has no visible map pin. Use Move a map pin to position it.</div>')
                         + '</div></div>', unsafe_allow_html=True)
             highlight = main if on_map else None
 
