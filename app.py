@@ -418,6 +418,12 @@ a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
              box-shadow: none; }
 .mpin.sel { z-index: 4; transform: translate(-50%, -50%) scale(1.35); outline: 3px solid #1f2937; outline-offset: 2px;
            animation: pin-pulse 1.4s ease-out infinite; }
+/* Search-only hand: its fingertip points toward the existing location dot. */
+.map-search-hand { position: absolute; z-index: 5; width: 88px; height: 108px;
+                   transform-origin: 50% 0; transform: translateX(-50%) rotate(var(--hand-angle, 0deg));
+                   pointer-events: none; user-select: none; }
+.map-search-hand svg { display: block; width: 100%; height: 100%; overflow: visible;
+                       filter: drop-shadow(0 2px 2px rgba(0,0,0,.48)); }
 .mpin.dim { opacity: 0.3; }
 .mpin.badge { position: static; transform: none; flex: none; box-shadow: none; cursor: default; }
 .mpin.badge.empty { min-width: 14px; width: 14px; height: 14px; }
@@ -1112,7 +1118,49 @@ def place_of(location: str, mains: dict) -> tuple[str, str]:
     return loc, ""
 
 
-def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tuple | None = None) -> str:
+# The tip of the raised index finger is centered horizontally. The space above
+# it leaves the selected location dot visible. No external images/fonts needed.
+SEARCH_HAND_SVG = (
+    '<svg viewBox="0 0 80 100" aria-hidden="true" focusable="false">'
+    '<path d="M40 12 C35.5 12 32 15.5 32 20 L32 54 L25 47 '
+    'C20 42 13 44 13 50 C13 53 15 56 18 59 L29 75 '
+    'C32 79 33 83 33 87 L33 89 L67 89 L67 84 '
+    'C67 78 73 71 73 63 L73 49 C73 44 70 41 66 41 '
+    'C64 41 62 42 61 44 L61 42 C61 37 58 34 54 34 '
+    'C51 34 49 36 48 38 L48 20 C48 15.5 44.5 12 40 12 Z" '
+    'fill="#ffd369" stroke="#42270b" stroke-width="3.2" stroke-linejoin="round"/>'
+    '<path d="M48 38 V53 M61 44 V56 M32 54 V60" fill="none" '
+    'stroke="#a96520" stroke-width="2" stroke-linecap="round"/>'
+    '<rect x="30" y="85" width="40" height="12" rx="3" fill="#b8237a" '
+    'stroke="#42270b" stroke-width="3"/>'
+    '<path d="M40 7 V2 M29 9 L25 5 M51 9 L55 5" fill="none" '
+    'stroke="#b8237a" stroke-width="2.5" stroke-linecap="round"/>'
+    '</svg>'
+)
+
+
+def search_hand_html(x: float, y: float) -> str:
+    """Point at the saved pin, turning the hand inward near the image edges."""
+    angle = 180 if y >= 75 else 0
+    if x <= 9:
+        angle = -90
+    elif x >= 91:
+        angle = 90
+    # Near a corner, point diagonally inward to avoid obscuring or clipping the hand.
+    if y <= 9 and x <= 9:
+        angle = -45
+    elif y <= 9 and x >= 91:
+        angle = 45
+    elif y >= 91 and x <= 9:
+        angle = -135
+    elif y >= 91 and x >= 91:
+        angle = 135
+    return (f'<span class="map-search-hand" aria-hidden="true" '
+            f'style="left:{x}%;top:{y}%;--hand-angle:{angle}deg;">{SEARCH_HAND_SVG}</span>')
+
+
+def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tuple | None = None,
+             *, search_hand: bool = False) -> str:
     """The floor plan with one plain pin per place, colored by stock state (no count shown on the image
     itself). Hover shows the name and what's stored; a click jumps to the place's full card below."""
     marks = []
@@ -1126,6 +1174,8 @@ def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tu
         cls = f"mpin {p['state']}" + ((" sel" if p["name"] == highlight else " dim") if highlight else "")
         marks.append(f'<a class="{cls}" href="#{slug(p["name"])}" style="left:{x}%;top:{y}%;" '
                      f'title="{html.escape(tip)}" aria-label="{html.escape(tip)}"></a>')
+        if search_hand and p["name"] == highlight:
+            marks.append(search_hand_html(x, y))
     return (f'<div class="map-scroll"><div class="map-wrap"><img src="{uri}" alt="Lab floor plan">'
             f'{"".join(marks)}</div></div>')
 
@@ -1322,7 +1372,8 @@ def map_view(items: list[dict]) -> None:
         else:
             room = ic.ROOM_OF.get(main.lower(), "")
             trail = " › ".join(html.escape(t) for t in (room, main, spot) if t)
-            on_map = by_name.get(main, {}).get("x") is not None
+            target = by_name.get(main, {})
+            on_map = target.get("x") is not None and target.get("y") is not None
             st.markdown(f'<div class="find-box">{PIN}<div><div class="find-item">{html.escape(r.item)}'
                         f'<span>{html.escape(qty)}</span></div><div class="find-trail">{trail}</div>'
                         + ("" if on_map else '<div class="find-note">This place is not drawn on the map.</div>')
@@ -1331,7 +1382,7 @@ def map_view(items: list[dict]) -> None:
 
     uri = map_image()
     if uri:
-        st.markdown(map_html(uri, places, highlight), unsafe_allow_html=True)
+        st.markdown(map_html(uri, places, highlight, search_hand=True), unsafe_allow_html=True)
         st.markdown('<div class="map-key">' + "".join(f'<span><i style="background:{c};"></i>{t}</span>'
                                                       for _, c, t in PIN_KEY)
                     + "<span>Tap a pin to jump to what's stored there, including which cabinet or "
