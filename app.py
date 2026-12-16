@@ -104,7 +104,7 @@ DEMO_COUNTS = {  # example counts for demo mode only
 
 # --------------------------------------------------------------------------- connection
 
-REQUIRED_CORE = 14  # click/drag pin editor and atomic pin saves
+REQUIRED_CORE = 15  # Freezer E label correction and preserved pin positions
 
 
 def check_core_version() -> None:

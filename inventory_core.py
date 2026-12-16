@@ -9,7 +9,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 
-CORE_VERSION = 14
+CORE_VERSION = 15
 
 INVENTORY_TAB = "Inventory"
 LOG_TAB = "Change log"
@@ -49,7 +49,7 @@ PRESET_PLACES = [
     ("-20 °C freezer 2", 88.5, 68.3),
     ("Lab supply storage shelf", 88.5, 82.0),
     ("Lab supply storage cabinet", 49.0, 31.4),
-    ("-80 °C freezer E (DNA/RNA)", 60.5, 36.0),
+    ("-80 °C freezer E (T4C plasma/serum)", 60.5, 36.0),
     ("-80 °C freezer A (T4C plasma/serum)", 60.5, 47.2),
     ("Ice machine", 60.5, 58.7),
     ("Sink #3", 60.5, 70.0),
@@ -245,6 +245,28 @@ RENAMED_PLACES = {
     "Sink #3, storage cabinet": "Sink #2, storage cabinet",
 }
 _RENAMED_LOWER = {old.lower(): new for old, new in RENAMED_PLACES.items()}
+
+# This is a label correction for the same physical unit, not a location move.
+# Recognize the historical name without resetting coordinates or rewriting sheets on load.
+_FREEZER_E_OLD = '-80 °C freezer E (DNA/RNA)'
+_FREEZER_E_NEW = '-80 °C freezer E (T4C plasma/serum)'
+
+def corrected_location(name: str) -> str:
+    name = str(name or "")
+    clean = name.strip()
+    if clean.lower() == _FREEZER_E_OLD.lower():
+        return _FREEZER_E_NEW
+    if clean.lower().startswith(_FREEZER_E_OLD.lower() + ", "):
+        return _FREEZER_E_NEW + clean[len(_FREEZER_E_OLD):]
+    return name
+
+def _location_key(name: str) -> str:
+    return corrected_location(name).strip().lower()
+
+def _display_item(record: dict) -> dict:
+    return {**record, "Location": corrected_location(record.get("Location", ""))}
+
+
 # Starting notes for places whose position on the plan is a guess, or that aren't on the current floor plan.
 PRESET_NOTES = {
     "Flammables cabinet": "Placed at the cabinet with the hazard sign next to the chemical hood. Move it "
@@ -317,7 +339,7 @@ _PRESET_MANUALS_LOWER = {name.lower(): files for name, files in PRESET_MANUALS.i
 PRESET_CAPACITY = {
     "-80 °C freezer B (DNA/RNA)": 10240,
     "-80 °C freezer D (DNA/RNA)": 10240,
-    "-80 °C freezer E (DNA/RNA)": None,  # new equipment: confirm capacity before entering samples
+    "-80 °C freezer E (T4C plasma/serum)": None,  # new equipment: confirm capacity before entering samples
     "-80 °C freezer A (T4C plasma/serum)": 48600,
     "-80 °C freezer C (T4C plasma/serum)": 48600,
     "Liquid nitrogen tank": 7000,
@@ -346,7 +368,7 @@ PRESET_EQUIPMENT = [
     ("-80 °C freezer B (DNA/RNA)", "-80 °C freezer B (DNA/RNA)"),
     ("-80 °C freezer C (T4C plasma/serum)", "-80 °C freezer C (T4C plasma/serum)"),
     ("-80 °C freezer D (DNA/RNA)", "-80 °C freezer D (DNA/RNA)"),
-    ("-80 °C freezer E (DNA/RNA)", "-80 °C freezer E (DNA/RNA)"),
+    ("-80 °C freezer E (T4C plasma/serum)", "-80 °C freezer E (T4C plasma/serum)"),
     ("-20 °C freezer 1", "-20 °C freezer 1"),
     ("-20 °C freezer 2", "-20 °C freezer 2"),
     ("4 °C fridge (chemicals)", "4 °C fridge (chemicals)"),
@@ -363,7 +385,7 @@ ROOMS = {
         "-80 °C freezer C (T4C plasma/serum)", "4 °C fridge (chemicals)",
         "-80 °C freezer D (DNA/RNA)", "-80 °C freezer B (DNA/RNA)",
         "-20 °C freezer 1", "-20 °C freezer 2", "Lab supply storage shelf",
-        "Lab supply storage cabinet", "-80 °C freezer E (DNA/RNA)",
+        "Lab supply storage cabinet", "-80 °C freezer E (T4C plasma/serum)",
         "-80 °C freezer A (T4C plasma/serum)", "Ice machine", "Sink #3",
         "Freezer supplies table", "Freezer box cabinet 1", "Freezer box cabinet 2",
     ],
@@ -635,17 +657,18 @@ class InventorySheet:
     def items(self) -> list[dict]:
         values = self.inventory.get_all_values()
         return [
-            {h: (row[i] if i < len(row) else "") for i, h in enumerate(HEADERS)}
+            _display_item({h: (row[i] if i < len(row) else "") for i, h in enumerate(HEADERS)})
             for row in values[1:]
             if any(cell.strip() for cell in row)
         ]
 
-    def get(self, item_id: str) -> tuple[int, dict]:
+    def get(self, item_id: str, *, raw: bool = False) -> tuple[int, dict]:
         """Return (sheet row number, item) for an Item ID."""
         values = self.inventory.get_all_values()
         for row_number, row in enumerate(values[1:], start=2):
             if row and row[0].strip().upper() == item_id.strip().upper():
-                return row_number, {h: (row[i] if i < len(row) else "") for i, h in enumerate(HEADERS)}
+                record = {h: (row[i] if i < len(row) else "") for i, h in enumerate(HEADERS)}
+                return row_number, record if raw else _display_item(record)
         raise InventoryError(f"No item with ID {item_id}.")
 
     # ---- storage locations
@@ -665,8 +688,8 @@ class InventorySheet:
         """Every location with its map position and note: presets first, then ones staff added."""
         saved = {}
         for name, by, on, x, y, note in self._saved_places():
-            saved.setdefault(name.strip().lower(), {
-                "name": name.strip(), "added_by": by, "x": self._coord(x), "y": self._coord(y),
+            saved.setdefault(_location_key(name), {
+                "name": corrected_location(name).strip(), "added_by": by, "x": self._coord(x), "y": self._coord(y),
                 "note": note, "saved": True,
             })
         result, seen = [], set()
@@ -745,9 +768,9 @@ class InventorySheet:
     def saved_pin_positions(self) -> list[str]:
         """Preset places whose saved pin position (Locations tab) differs from the floor plan default."""
         presets = {name.lower(): (name, x, y) for name, x, y in PRESET_PLACES}
-        return [presets[r[0].strip().lower()][0] for r in self._saved_places()
-                if r[0].strip().lower() in presets
-                and (self._coord(r[3]), self._coord(r[4])) != presets[r[0].strip().lower()][1:]]
+        return [presets[_location_key(r[0])][0] for r in self._saved_places()
+                if _location_key(r[0]) in presets
+                and (self._coord(r[3]), self._coord(r[4])) != presets[_location_key(r[0])][1:]]
 
     def reset_preset_pins(self, user: str) -> int:
         """Put every preset place's pin back on its floor plan position (also re-shows hidden ones).
@@ -761,7 +784,7 @@ class InventorySheet:
         count = 0
         for row_number, row in enumerate(self.places.get_all_values()[1:], start=2):
             row = (row + [""] * len(LOCATION_HEADERS))[: len(LOCATION_HEADERS)]
-            key = row[0].strip().lower()
+            key = _location_key(row[0])
             if key not in presets:
                 continue
             name, x, y = presets[key]
@@ -783,7 +806,7 @@ class InventorySheet:
     def add_location(self, name: str, user: str, x: float | None = None, y: float | None = None,
                      note: str = "") -> str:
         """Save a new location to the Locations tab and the change log; returns the cleaned name."""
-        name = " ".join(str(name).split())
+        name = corrected_location(" ".join(str(name).split()))
         if not name:
             raise InventoryError("Enter a location name.")
         if not user.strip():
@@ -811,14 +834,14 @@ class InventorySheet:
             if not all(math.isfinite(v) and 0 <= v <= 100 for v in (x, y)):
                 raise InventoryError("Map coordinates must be between 0 and 100.")
             x, y = round(x, 1), round(y, 1)
-        key = name.strip().lower()
+        key = _location_key(name)
         presets = {n.lower(): (n, px, py) for n, px, py in PRESET_PLACES}
         saved = next(((i, (r + [""] * len(LOCATION_HEADERS))[:len(LOCATION_HEADERS)])
                       for i, r in enumerate(self.places.get_all_values()[1:], start=2)
-                      if r and r[0].strip().lower() == key), None)
+                      if r and _location_key(r[0]) == key), None)
         if saved:
             row_number, row = saved
-            actual_name, old_x, old_y = row[0].strip(), self._coord(row[3]), self._coord(row[4])
+            actual_name, old_x, old_y = corrected_location(row[0]).strip(), self._coord(row[3]), self._coord(row[4])
         elif key in presets:
             row_number = None
             actual_name, old_x, old_y = presets[key]
@@ -867,7 +890,7 @@ class InventorySheet:
         note = str(note or "").strip()
         values = ["" if x is None else x, "" if y is None else y, note]
         row_number = next((i for i, r in enumerate(self.places.get_all_values()[1:], start=2)
-                           if r and r[0].strip().lower() == name.lower()), None)
+                           if r and _location_key(r[0]) == _location_key(name)), None)
         if row_number:
             self.places.update(values=[values], range_name=f"D{row_number}:F{row_number}",
                                value_input_option="USER_ENTERED")
@@ -891,7 +914,7 @@ class InventorySheet:
         saved = {}
         for name, cap, on_hand, when, by in self._saved_capacity():
             # a row saved under an old freezer name (before a rename) still counts for its new name
-            current_name = _RENAMED_LOWER.get(name.strip().lower(), name.strip())
+            current_name = corrected_location(_RENAMED_LOWER.get(name.strip().lower(), name.strip()))
             saved[current_name.lower()] = {
                 "name": current_name, "capacity": to_number(cap), "on_hand": to_number(on_hand),
                 "last_updated": when, "updated_by": by,
@@ -927,7 +950,7 @@ class InventorySheet:
         # match either the current name, or an old name that now renames to it (so a count saved
         # before a freezer rename is updated in place instead of leaving a stale, orphaned row)
         row_number = next((i for i, r in enumerate(rows, start=2) if r and (
-            r[0].strip().lower() == name.lower()
+            _location_key(r[0]) == _location_key(name)
             or (_RENAMED_LOWER.get(r[0].strip().lower()) or "").lower() == name.lower())), None)
         if row_number:
             self.capacity.update(values=[[name, *values]], range_name=f"A{row_number}:E{row_number}",
@@ -956,7 +979,7 @@ class InventorySheet:
         """
         saved = {}
         for name, repair_date, repair_notes, cal_date, cal_due, when, by in self._saved_equipment():
-            current_name = _RENAMED_LOWER.get(name.strip().lower(), name.strip())
+            current_name = corrected_location(_RENAMED_LOWER.get(name.strip().lower(), name.strip()))
             saved[current_name.lower()] = {
                 "name": current_name, "last_repair": repair_date, "repair_notes": repair_notes,
                 "last_calibration": cal_date, "next_due": cal_due, "last_updated": when, "updated_by": by,
@@ -990,7 +1013,7 @@ class InventorySheet:
         values = [last_repair, repair_notes, last_calibration, next_due, now_text(), who]
         rows = self.equipment.get_all_values()[1:]
         row_number = next((i for i, r in enumerate(rows, start=2) if r and (
-            r[0].strip().lower() == name.lower()
+            _location_key(r[0]) == _location_key(name)
             or (_RENAMED_LOWER.get(r[0].strip().lower()) or "").lower() == name.lower())), None)
         if row_number:
             self.equipment.update(values=[[name, *values]], range_name=f"A{row_number}:G{row_number}",
@@ -1040,6 +1063,7 @@ class InventorySheet:
             if field not in HEADERS or field == "Item ID":
                 continue
             record[field] = clean_number(value) if field in NUMERIC_FIELDS else str(value).strip()
+        record["Location"] = corrected_location(record["Location"])
         record["Item"] = name
         if record["Status"] and record["Status"] not in STATUS_OPTIONS:
             raise InventoryError(f"Status must be one of: {', '.join(STATUS_OPTIONS)}.")
@@ -1056,13 +1080,15 @@ class InventorySheet:
         """Write changed fields; `reason` (e.g. "received +10") is added to the On hand log entry."""
         if not user.strip():
             raise InventoryError("Enter your initials so the change is logged.")
-        row_number, item = self.get(item_id)
+        row_number, item = self.get(item_id, raw=True)
         updated = dict(item)
         changed_fields = []
         for field, value in changes.items():
             if field not in EDITABLE_FIELDS:
                 raise InventoryError(f"'{field}' cannot be edited.")
             new = clean_number(value) if field in NUMERIC_FIELDS else str(value).strip()
+            if field == "Location":
+                new = corrected_location(new)
             if field == "Item" and not new:
                 raise InventoryError("Item name cannot be blank.")
             if field == "Status" and new and new not in STATUS_OPTIONS:
@@ -1089,7 +1115,7 @@ class InventorySheet:
             self._log(user, item["Item ID"], updated["Item"], label, item[field], updated[field])
         if not changed_fields:
             self._log(user, item["Item ID"], updated["Item"], "(checked)", "", "no change")
-        return updated
+        return _display_item(updated)
 
     def adjust_on_hand(self, item_id: str, received: float, used: float, user: str) -> dict:
         """Add what arrived and subtract what was used, reading the latest count from the sheet first."""
