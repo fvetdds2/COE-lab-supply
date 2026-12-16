@@ -27,6 +27,8 @@ st.set_page_config(page_title=APP_NAME, page_icon="🧪", layout="wide",
                    initial_sidebar_state="collapsed")
 
 METER = "#b8237a"  # magenta: meter fill and covered runs (5.9:1 on white)
+# Map-only stock colors; keep the overall application theme magenta.
+PIN_COLORS = {"ok": "#16a34a", "low": "#facc15", "out": "#dc2626", "empty": "#9aa3af"}
 # Stock states, most urgent first: (label, icon, text color, tint). Each state always shows an
 # icon and a word, never color alone. Text colors pass 4.5:1 on their tint.
 STATES = {
@@ -406,7 +408,7 @@ PAGE_CSS = """
 .map-wrap { position: relative; width: 100%; margin-inline: auto; }
 .map-wrap img { width: 100%; height: auto; display: block; }
 .mpin { position: absolute; transform: translate(-50%, -50%); min-width: 22px; height: 22px; padding: 0 5px;
-       border-radius: 11px; background: var(--magenta); color: #fff; font-size: 12px; font-weight: 700;
+       border-radius: 11px; background: #16a34a; color: #fff; font-size: 12px; font-weight: 700;
        display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
        border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.35); text-decoration: none !important;
        line-height: 1; cursor: pointer; }
@@ -414,9 +416,10 @@ a.mpin, a.mpin:visited, a.mpin:hover { color: #fff; }
 /* on-map pins show no count text (see place_card() for the full number, off the image) -- plain dot */
 a.mpin { min-width: 0; width: 18px; height: 18px; padding: 0; border-radius: 50%; }
 a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
-.mpin.low { background: #b45309; }
-.mpin.out { background: #b42318; }
-.mpin.empty { min-width: 12px; width: 12px; height: 12px; padding: 0; background: #fff; border: 2px solid #9aa3af;
+.mpin.ok { background: #16a34a; }
+.mpin.low { background: #facc15; border-color: #854d0e; color: #422006; }
+.mpin.out { background: #dc2626; }
+.mpin.empty { min-width: 12px; width: 12px; height: 12px; padding: 0; background: #9aa3af; border: 2px solid #fff;
              box-shadow: none; }
 .mpin.sel { z-index: 4; transform: translate(-50%, -50%) scale(1.35); outline: 3px solid #1f2937; outline-offset: 2px;
            animation: pin-pulse 1.4s ease-out infinite; }
@@ -449,7 +452,7 @@ a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
 .loc-card:target { outline: 3px solid var(--magenta); outline-offset: 2px; }
 .map-key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 15px; color: var(--muted); margin: 10px 2px 4px; }
 .map-key span { display: inline-flex; align-items: center; gap: 6px; }
-.map-key i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+.map-key i { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid rgba(0,0,0,.24); }
 .loc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .loc-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
 .loc-head { display: flex; align-items: center; gap: 10px; }
@@ -1089,8 +1092,8 @@ def equip_html(equip_list: list[dict] | None) -> str:
     return f'<div class="equip-wrap">{"".join(rows)}</div>'
 
 
-PIN_KEY = [("ok", METER, "Has supplies"), ("low", "#b45309", "Something low"), ("out", "#b42318", "Something out"),
-           ("empty", "#9aa3af", "Nothing stored yet")]
+PIN_LABELS = {"ok": "No low/out alert", "low": "Low stock", "out": "Out of stock", "empty": "Nothing stored yet"}
+PIN_KEY = [(state, color, PIN_LABELS[state]) for state, color in PIN_COLORS.items()]
 
 
 def place_state(stored: list[Stock]) -> str:
@@ -1184,9 +1187,13 @@ def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tu
             continue
         n = p["count"]
         tip = f"{p['name']}: " + (f"{n} suppl{'y' if n == 1 else 'ies'}" if n else "nothing stored yet")
-        tip += f", {p['low']} low or out" if p["low"] else ""
+        stored = [r for group in p.get("spots", {}).values() for r in group]
+        if stored:
+            counts = {state: sum(r.state == state for r in stored) for state in STATES}
+            tip += "; " + ", ".join(f"{counts[state]} {STATES[state][0].lower()}" for state in STATES if counts[state])
+        tip += f" — {PIN_LABELS[p['state']]}"
         cls = f"mpin {p['state']}" + ((" sel" if p["name"] == highlight else " dim") if highlight else "")
-        marks.append(f'<a class="{cls}" href="#{slug(p["name"])}" style="left:{x}%;top:{y}%;" '
+        marks.append(f'<a class="{cls}" href="#{slug(p["name"])}" style="left:{x}%;top:{y}%;background-color:{PIN_COLORS[p["state"]]};" '
                      f'title="{html.escape(tip)}" aria-label="{html.escape(tip)}"></a>')
         if search_hand and p["name"] == highlight:
             marks.append(search_hand_html(x, y))
@@ -1288,14 +1295,15 @@ def move_pin_editor(uri: str, details: list[dict], places: list[dict], map_heigh
                             key=f"drag_pin_mode_{token}")
             if mode == "Click or drag" and (PIN_EDITOR_PATH / "index.html").is_file():
                 editor = components.declare_component("coe_pin_editor", path=str(PIN_EDITOR_PATH))
-                other_pins = [{"x": float(p["x"]), "y": float(p["y"])} for p in places
+                other_pins = [{"x": float(p["x"]), "y": float(p["y"]), "state": p["state"]} for p in places
                               if p["name"] != pick and p["x"] is not None and p["y"] is not None]
                 component_key = f"drag_pin_{token}"
                 draft = st.session_state.get(component_key) or {"x": x0, "y": y0}
                 if not isinstance(draft, dict) or not {"x", "y"} <= draft.keys():
                     draft = {"x": x0, "y": y0}
+                selected_state = next((p["state"] for p in places if p["name"] == pick), "empty")
                 point = editor(image=uri, location=pick, x=draft["x"], y=draft["y"], other_pins=other_pins,
-                               map_version=map_version, map_height=map_height, key=component_key, default=draft)
+                               selected_state=selected_state, pin_colors=PIN_COLORS, map_version=map_version, map_height=map_height, key=component_key, default=draft)
                 try:
                     x, y = round(float(point["x"]), 1), round(float(point["y"]), 1)
                     if not (0 <= x <= 100 and 0 <= y <= 100):
@@ -1407,7 +1415,7 @@ def map_view(items: list[dict]) -> None:
         st.markdown('<div class="map-key">' + "".join(f'<span><i style="background:{c};"></i>{t}</span>'
                                                       for _, c, t in PIN_KEY)
                     + "<span>Tap a pin to jump to what's stored there, including which cabinet or "
-                      "drawer.</span></div>", unsafe_allow_html=True)
+                      "drawer. Red takes priority over yellow; green means no low/out alert, not necessarily counted.</span></div>", unsafe_allow_html=True)
     else:
         st.info("The map picture is missing. Put lab_map.png in the same folder as app.py.")
 
