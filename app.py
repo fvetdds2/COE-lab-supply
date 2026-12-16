@@ -1343,9 +1343,6 @@ def move_pin_editor(uri: str, details: list[dict], places: list[dict], map_heigh
 
 def map_view(items: list[dict]) -> None:
     st.subheader("Lab map")
-    st.caption(f"Floor plan revised {MAP_REVISION} · Rooms 5149 and 5147. The latest map shows "
-               "-80 °C freezers A–E, -20 °C Freezers 1–2, the fire extinguisher, "
-               "dry-ice container, supply shelf, and smaller supply table.")
     details = location_details()
     rows = stock_rows(items)
     places, mains = build_places(details, rows)
