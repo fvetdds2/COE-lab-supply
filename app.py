@@ -5,6 +5,7 @@ import hmac
 import html
 import io
 import re
+import struct
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -400,9 +401,10 @@ PAGE_CSS = """
 .list-foot { font-size: 15px; color: var(--muted); margin: 14px 2px 0; }
 
 /* lab map */
-.map-scroll { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); background: #fff; }
-.map-wrap { position: relative; }
-.map-wrap img { width: 100%; display: block; }
+.map-scroll { overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #fff; }
+/* Fit the whole image within the viewport while keeping the overlay's coordinate space identical. */
+.map-wrap { position: relative; width: var(--map-fit-width, min(100%, 50vh, 550px)); margin-inline: auto; }
+.map-wrap img { width: 100%; height: auto; display: block; }
 .mpin { position: absolute; transform: translate(-50%, -50%); min-width: 22px; height: 22px; padding: 0 5px;
        border-radius: 11px; background: var(--magenta); color: #fff; font-size: 12px; font-weight: 700;
        display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
@@ -419,7 +421,7 @@ a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
 .mpin.sel { z-index: 4; transform: translate(-50%, -50%) scale(1.35); outline: 3px solid #1f2937; outline-offset: 2px;
            animation: pin-pulse 1.4s ease-out infinite; }
 /* Search-only hand: its fingertip points toward the existing location dot. */
-.map-search-hand { position: absolute; z-index: 5; width: 88px; height: 108px;
+.map-search-hand { position: absolute; z-index: 5; width: clamp(24px, 13%, 80px); aspect-ratio: 4 / 5;
                    transform-origin: 50% 0; transform: translateX(-50%) rotate(var(--hand-angle, 0deg));
                    pointer-events: none; user-select: none; }
 .map-search-hand svg { display: block; width: 100%; height: 100%; overflow: visible;
@@ -517,7 +519,6 @@ input, textarea, [data-baseweb="select"] div { font-size: 16px !important; }
   .conn { justify-self: end; font-size: 13px; padding: 4px 10px; }
   .mast-title { font-size: 24px; }
   .summary { padding: 18px 16px; }
-  .map-wrap { min-width: 760px; }
   .loc-grid { grid-template-columns: 1fr; }
   .sum-big { font-size: 20px; }
   .sum-big b { font-size: 44px; }
@@ -1159,6 +1160,19 @@ def search_hand_html(x: float, y: float) -> str:
             f'style="left:{x}%;top:{y}%;--hand-angle:{angle}deg;">{SEARCH_HAND_SVG}</span>')
 
 
+def map_aspect_ratio(uri: str) -> float:
+    """Read the PNG dimensions from its IHDR header, without an extra dependency."""
+    try:
+        header = base64.b64decode(uri.split(",", 1)[1][:32])
+        if header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+            width, height = struct.unpack(">II", header[16:24])
+            if width and height:
+                return width / height
+    except (ValueError, IndexError, struct.error):
+        pass
+    return 1131 / 1391  # default floor plan aspect ratio
+
+
 def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tuple | None = None,
              *, search_hand: bool = False) -> str:
     """The floor plan with one plain pin per place, colored by stock state (no count shown on the image
@@ -1176,7 +1190,10 @@ def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tu
                      f'title="{html.escape(tip)}" aria-label="{html.escape(tip)}"></a>')
         if search_hand and p["name"] == highlight:
             marks.append(search_hand_html(x, y))
-    return (f'<div class="map-scroll"><div class="map-wrap"><img src="{uri}" alt="Lab floor plan">'
+    ratio = map_aspect_ratio(uri)
+    fit = f"min(100%, {62 * ratio:.4f}vh, {680 * ratio:.4f}px)"
+    return (f'<div class="map-scroll"><div class="map-wrap" style="--map-fit-width:{fit};">'
+            f'<img src="{uri}" alt="Lab floor plan">'
             f'{"".join(marks)}</div></div>')
 
 
