@@ -401,9 +401,9 @@ PAGE_CSS = """
 .list-foot { font-size: 15px; color: var(--muted); margin: 14px 2px 0; }
 
 /* lab map */
-.map-scroll { overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #fff; }
+.map-scroll { overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #fff; width: var(--map-fit-width, 100%); margin-inline: auto; box-sizing: border-box; }
 /* Fit the whole image within the viewport while keeping the overlay's coordinate space identical. */
-.map-wrap { position: relative; width: var(--map-fit-width, min(100%, 50vh, 550px)); margin-inline: auto; }
+.map-wrap { position: relative; width: 100%; margin-inline: auto; }
 .map-wrap img { width: 100%; height: auto; display: block; }
 .mpin { position: absolute; transform: translate(-50%, -50%); min-width: 22px; height: 22px; padding: 0 5px;
        border-radius: 11px; background: var(--magenta); color: #fff; font-size: 12px; font-weight: 700;
@@ -421,7 +421,7 @@ a.mpin:hover { transform: translate(-50%, -50%) scale(1.2); z-index: 3; }
 .mpin.sel { z-index: 4; transform: translate(-50%, -50%) scale(1.35); outline: 3px solid #1f2937; outline-offset: 2px;
            animation: pin-pulse 1.4s ease-out infinite; }
 /* Search-only hand: its fingertip points toward the existing location dot. */
-.map-search-hand { position: absolute; z-index: 5; width: clamp(24px, 13%, 80px); aspect-ratio: 4 / 5;
+.map-search-hand { position: absolute; z-index: 5; width: clamp(24px, 13%, 140px); aspect-ratio: 4 / 5;
                    transform-origin: 50% 0; transform: translateX(-50%) rotate(var(--hand-angle, 0deg));
                    pointer-events: none; user-select: none; }
 .map-search-hand svg { display: block; width: 100%; height: 100%; overflow: visible;
@@ -1174,7 +1174,7 @@ def map_aspect_ratio(uri: str) -> float:
 
 
 def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tuple | None = None,
-             *, search_hand: bool = False) -> str:
+             *, search_hand: bool = False, map_height: int = 85) -> str:
     """The floor plan with one plain pin per place, colored by stock state (no count shown on the image
     itself). Hover shows the name and what's stored; a click jumps to the place's full card below."""
     marks = []
@@ -1191,8 +1191,9 @@ def map_html(uri: str, pins: list[dict], highlight: str | None = None, moved: tu
         if search_hand and p["name"] == highlight:
             marks.append(search_hand_html(x, y))
     ratio = map_aspect_ratio(uri)
-    fit = f"min(100%, {62 * ratio:.4f}vh, {680 * ratio:.4f}px)"
-    return (f'<div class="map-scroll"><div class="map-wrap" style="--map-fit-width:{fit};">'
+    map_height = max(60, min(130, int(map_height)))
+    fit = f"min(100%, {map_height * ratio:.4f}vh, {1300 * ratio:.4f}px)"
+    return (f'<div class="map-scroll" style="--map-fit-width:{fit};"><div class="map-wrap">'
             f'<img src="{uri}" alt="Lab floor plan">'
             f'{"".join(marks)}</div></div>')
 
@@ -1264,7 +1265,7 @@ def build_places(details: list[dict], rows: list[Stock]) -> tuple[list[dict], di
 PIN_EDITOR_PATH = Path(__file__).with_name("pin_editor")
 
 
-def move_pin_editor(uri: str, details: list[dict], places: list[dict]) -> None:
+def move_pin_editor(uri: str, details: list[dict], places: list[dict], map_height: int = 85) -> None:
     """Select a main location and preview a move; only Save pin position writes to Sheets."""
     with st.expander("Move a map pin · click or drag", icon=":material/edit_location_alt:"):
         options = {d["name"]: d for d in details
@@ -1294,7 +1295,7 @@ def move_pin_editor(uri: str, details: list[dict], places: list[dict]) -> None:
                 if not isinstance(draft, dict) or not {"x", "y"} <= draft.keys():
                     draft = {"x": x0, "y": y0}
                 point = editor(image=uri, location=pick, x=draft["x"], y=draft["y"], other_pins=other_pins,
-                               map_version=map_version, key=component_key, default=draft)
+                               map_version=map_version, map_height=map_height, key=component_key, default=draft)
                 try:
                     x, y = round(float(point["x"]), 1), round(float(point["y"]), 1)
                     if not (0 <= x <= 100 and 0 <= y <= 100):
@@ -1308,7 +1309,7 @@ def move_pin_editor(uri: str, details: list[dict], places: list[dict]) -> None:
                 c1, c2 = st.columns(2)
                 x = c1.slider("Across (left to right)", 0.0, 100.0, x0, 0.1, key=f"drag_pin_x_{token}")
                 y = c2.slider("Down (top to bottom)", 0.0, 100.0, y0, 0.1, key=f"drag_pin_y_{token}")
-                st.markdown(map_html(uri, places, highlight=pick, moved=(x, y)), unsafe_allow_html=True)
+                st.markdown(map_html(uri, places, highlight=pick, moved=(x, y), map_height=map_height), unsafe_allow_html=True)
             st.caption(f"Preview: {x:.1f}% across, {y:.1f}% down. No changes saved yet.")
         else:
             st.caption("Save to hide this pin. Its location, supplies, and notes will be kept.")
@@ -1399,7 +1400,10 @@ def map_view(items: list[dict]) -> None:
 
     uri = map_image()
     if uri:
-        st.markdown(map_html(uri, places, highlight, search_hand=True), unsafe_allow_html=True)
+        size = st.segmented_control("Map size", ["Compact", "Large", "Extra large"],
+                                    default="Large", key="lab_map_display_size") or "Large"
+        map_height = {"Compact": 62, "Large": 85, "Extra large": 115}[size]
+        st.markdown(map_html(uri, places, highlight, search_hand=True, map_height=map_height), unsafe_allow_html=True)
         st.markdown('<div class="map-key">' + "".join(f'<span><i style="background:{c};"></i>{t}</span>'
                                                       for _, c, t in PIN_KEY)
                     + "<span>Tap a pin to jump to what's stored there, including which cabinet or "
@@ -1408,7 +1412,7 @@ def map_view(items: list[dict]) -> None:
         st.info("The map picture is missing. Put lab_map.png in the same folder as app.py.")
 
     if uri:
-        move_pin_editor(uri, details, places)
+        move_pin_editor(uri, details, places, map_height=map_height)
 
     unplaced = [r for r in rows if not r.location]
     shown = st.segmented_control("Show", ["Places with supplies", "All places and empty spots"],
