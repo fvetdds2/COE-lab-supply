@@ -41,7 +41,7 @@ PRESET_PLACES = [
     ("Liquid nitrogen tank", 88.5, 14.3),
     ("Fire extinguisher", 58.5, 14.8),
     ("Dry ice storage container", 58.5, 24.2),
-    ("-80 °C freezer C (T4C plasma/serum)", 88.5, 24.5),
+    ("-80 °C freezer C (genomic DNA)", 88.5, 24.5),
     ("4 °C fridge (chemicals)", 88.5, 33.3),
     ("-80 °C freezer D (DNA/RNA)", 88.5, 42.2),
     ("-80 °C freezer B (DNA/RNA)", 88.5, 50.8),
@@ -163,8 +163,8 @@ RETIRED_PLACES = {"cart #1", "cart #2"}
 RENAMED_PLACES = {
     # cold room freezers/fridge relabeled (2026-11-04) with letters and contents tags
     "-80 °C freezer #3": "-80 °C freezer C (T4C plasma/serum)",
-    "-80 °C freezer C (Extracted DNA)": "-80 °C freezer C (T4C plasma/serum)",
-    "-80 °C freezer C (Plasma/Serum)": "-80 °C freezer C (T4C plasma/serum)",
+    "-80 °C freezer C (Extracted DNA)": "-80 °C freezer C (genomic DNA)",
+    "-80 °C freezer C (Plasma/Serum)": "-80 °C freezer C (genomic DNA)",
     "4 °C fridge": "4 °C fridge (chemicals)",
     "-80 °C freezer #4 (DNA)": "-80 °C freezer B (DNA/RNA)",
     "-80 °C freezer A (DNA/RNA)": "-80 °C freezer B (DNA/RNA)",
